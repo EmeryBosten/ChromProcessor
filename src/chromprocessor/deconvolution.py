@@ -11,6 +11,7 @@ from .classes import Peak
 from .classes import PeakModel
 
 from scipy.optimize import minimize
+from scipy.optimize import nnls
 from scipy.signal import savgol_filter
 from scipy.signal import find_peaks
 
@@ -128,7 +129,6 @@ def merge_overlapping_peaks(data: NDArray, peaks: List[Peak]) -> List[Peak]:
     merged_peaks : list of Peak
         New list of Peak instances with overlaps resolved.
     """
-
     if len(peaks) < 2:
         return peaks
 
@@ -161,14 +161,13 @@ def _merge_two_peaks(data: NDArray, p1: Peak, p2: Peak) -> Peak:
     peak apex (maximum, height, prominence) of the higher-intensity peak.
     """
     larger = p1 if data[p1.maximum] > data[p2.maximum] else p2
-
     return Peak(
         left=min(p1.left, p2.left),
         right=max(p1.right, p2.right),
         maximum=larger.maximum,
         height=larger.height,
         prominence=larger.prominence,
-        all_maxima=p1.all_maxima + p2.all_maxima,
+        all_maxima=list(np.sort(p1.all_maxima + p2.all_maxima)),
     )
 
 
@@ -220,7 +219,8 @@ def estimate_background_noise(data: NDArray, peaks: List[Peak], mult: float = 4)
 
 
 def expand_peaks(data: NDArray, peaks: List[Peak], max_cutoff: float) -> List[Peak]:
-    """Expand peak boundaries outward while signal remains significant.
+    """Expand peak boundaries outward while preventing expansion
+    into neighbouring peaks.
 
     For each Peak instance, the left boundary is decreased while the smoothed
     signal or its derivative indicates continued peak contribution; similarly
@@ -241,16 +241,51 @@ def expand_peaks(data: NDArray, peaks: List[Peak], max_cutoff: float) -> List[Pe
     peaks : list of Peak
         The modified list of Peak objects with updated left/right indices.
     """
+    if len(peaks) == 0:
+        return peaks
 
     smooth = gaussian_filter(data, 1.0)
     deriv = gaussian_filter(data, 1.0, order=1)
 
-    for p in peaks:
-        while p.left > 0 and (smooth[p.left] > max_cutoff or deriv[p.left] > 0):
+    # Work in chromatographic order
+    peaks = sorted(peaks, key=lambda p: p.maximum)
+
+    n = len(peaks)
+
+    for i, p in enumerate(peaks):
+
+        # Expansion limits based on neighbouring apexes
+        if i == 0:
+            left_limit = 0
+        else:
+            left_limit = (
+                                 peaks[i - 1].maximum + p.maximum
+                         ) // 2
+
+        if i == n - 1:
+            right_limit = len(data) - 1
+        else:
+            right_limit = (
+                                  p.maximum + peaks[i + 1].maximum
+                          ) // 2
+
+        # Expand left
+        while (
+                p.left > left_limit
+                and (
+                        smooth[p.left] > max_cutoff
+                        or deriv[p.left] > 0
+                )
+        ):
             p.left -= 1
 
-        while p.right < smooth.shape[0] - 1 and (
-            smooth[p.right] > max_cutoff or deriv[p.right] < 0
+        # Expand right
+        while (
+                p.right < right_limit
+                and (
+                        smooth[p.right] > max_cutoff
+                        or deriv[p.right] < 0
+                )
         ):
             p.right += 1
 
@@ -598,7 +633,8 @@ def concentrations_from_spectra(
             conc, loss = nnls(spectra.T, data[:, t])
         except:
             # if failed to converge, solve with l2 norm
-            conc, loss = nnls(spectra.T, data[:, t], l2=1e-3)
+            conc, loss = nnls(spectra.T, data[:, t], l2=1.0)
+            #conc, loss = nnls(spectra.T, data[:, t])
 
         concs.append(conc)
         error += loss ** 2

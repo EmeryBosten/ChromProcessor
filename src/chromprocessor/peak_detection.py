@@ -8,67 +8,111 @@ from scipy.signal import savgol_filter
 
 def findMin(deriv2, y, noise_thresh, height_ratio, distance, width):
     """
-    Function to find peak apex based on minima in second derivative
+    Find peak apexes based on minima in the second derivative and
+    merge apexes that are within 2 samples of each other by keeping
+    the highest peak.
 
     Parameters
     ----------
     deriv2 : array_like
-        Second derivative of the signal
+        Second derivative of the signal.
     y : array_like
-        Original signal
+        Original signal.
     noise_thresh : float
-        Noise threshold multiplier
+        Noise threshold multiplier.
     height_ratio : float
-        Height ratio constraint
+        Height ratio constraint.
     distance : int
-        minimum spacing between minima
+        Minimum spacing between minima.
     width : int
-        minimum width of minima
+        Minimum width of minima.
 
     Returns
     -------
-    apex_loc : np.ndarray
-        Indices of detected minima
-
+    np.ndarray
+        Indices of detected peak apexes.
     """
+
     deriv2 = np.asarray(deriv2, dtype=float)
     y = np.asarray(y, dtype=float)
 
-    # normalization (between -1 and 1)
+    # Normalize second derivative
     max_deriv2 = np.max(np.abs(deriv2))
-    deriv2 = deriv2 / max_deriv2
+    if max_deriv2 > 0:
+        deriv2 = deriv2 / max_deriv2
 
     k = 1.4826
-    max_y_noise = k * np.median(np.abs(y - np.median(y)))  # noise estimate original signal
-    max_y = np.max(y)  # highest peak in original signal
-    max_deriv2_noise = k * np.median(np.abs(deriv2 - np.median(deriv2)))  # noise estimate second derivative
 
-    #distance and width parameters might be dependent on acquisition rate
-    candidate_apex_loc, props = find_peaks(-deriv2, distance=distance, width= width)  # identifying minimas
+    # Noise estimates
+    max_y_noise = k * np.median(np.abs(y - np.median(y)))
+    max_deriv2_noise = k * np.median(np.abs(deriv2 - np.median(deriv2)))
+
+    max_y = np.max(y)
+
+    # Find minima in second derivative
+    candidate_apex_loc, props = find_peaks(
+        -deriv2,
+        distance=distance,
+        width=width
+    )
+
     final_apex_loc = []
 
+    # Filter candidate peaks
     for apex_loc in candidate_apex_loc:
 
-        # --- filtering conditions ---
-        cond1 = deriv2[apex_loc] < -abs(max_deriv2_noise)
+        cond1 = deriv2[apex_loc] < -abs(max_deriv2_noise)*noise_thresh
 
         cond2 = (
-                y[apex_loc] > noise_thresh * max_y_noise and
-                y[apex_loc] > max_y / height_ratio
+            y[apex_loc] > noise_thresh * max_y_noise and
+            y[apex_loc] > max_y / height_ratio
         )
 
         if cond1 and cond2:
 
-            # local search for true apex
-            idx = np.argmax(y[apex_loc-10:apex_loc+11]) + (apex_loc-10)
+            # Local refinement around derivative minimum
+            left = max(0, apex_loc - 10)
+            right = min(len(y), apex_loc + 11)
+
+            idx = np.argmax(y[left:right]) + left
+
             final_apex_loc.append(idx)
 
+    # No peaks survived filtering
+    if len(final_apex_loc) == 0:
+        return np.array([], dtype=int)
 
+    final_apex_loc = np.asarray(final_apex_loc, dtype=int)
 
-    final_apex_loc = np.unique(np.array(final_apex_loc))
+    # Sort by position
+    order = np.argsort(final_apex_loc)
+    pos = final_apex_loc[order]
+    height = y[pos]
 
-    return np.array(final_apex_loc)
+    # Cluster peaks within 2 samples and keep highest
+    kept_positions = []
 
+    cluster_start = 0
+
+    for i in range(1, len(pos) + 1):
+
+        end_cluster = (
+            i == len(pos) or
+            pos[i] - pos[i - 1] > 7
+        )
+
+        if end_cluster:
+
+            cluster_heights = height[cluster_start:i]
+            best_idx = np.argmax(cluster_heights)
+
+            kept_positions.append(
+                pos[cluster_start:i][best_idx]
+            )
+
+            cluster_start = i
+
+    return np.asarray(kept_positions, dtype=int)
 
 def peakStartEnd(y, apex):
     """

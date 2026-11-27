@@ -35,7 +35,6 @@ from ..deconvolution import merge_overlapping_peaks, fit_peak_model, spectra_fro
     estimate_background_noise, expand_peaks
 from ..peak_models import BiGaussianTailing
 
-
 class Chromatogram:
     """ Container and processing interface for a single chromatographic run.
 
@@ -88,7 +87,7 @@ class Chromatogram:
     """One-dimensional chromatographic intensity trace"""
     baseline: NDArray
     """Estimated baseline of chrom_1D"""
-    shift: float
+    shift: float| None
     """Estimated retention-time shift from UV/DAD data to MS data"""
 
     def __init__(self, signal_raw_UV: NDArray, blank_UV: NDArray,signal_raw_MS: NDArray, blank_MS: NDArray, time: NDArray, time_MS: NDArray):
@@ -137,6 +136,7 @@ class Chromatogram:
         # blank correction has been applied.
         self.chrom_2D = None
         self.chrom_2D_MS = None
+        self.shift = None
 
     def remove_blank(self):
         """
@@ -169,6 +169,69 @@ class Chromatogram:
         if self.signal_raw_MS is not None and self.blank_MS is None:
             self.chrom_2D_MS = self.signal_raw_MS
 
+    def closest_time(self, time: float):
+        """Returns index and value of time point that is closest to specified `time`"""
+
+        def _closest(data: NDArray, point: float):
+            """
+            Returns the index and value of entry in `data` closest to `point`
+
+            Time complexity is O(n), but using numpy.
+            """
+            if point == np.inf:
+                idx = np.argmax(data)
+            elif point == -np.inf:
+                idx = np.argmin(data)
+            else:
+                idx = np.argmin(np.abs(data - point))
+            return int(idx), data[idx]
+
+        return _closest(self.time, time)
+
+    def extract_time(
+            self, min_time: float | None, max_time: float | None
+    ) :
+        """
+        Extracts the data in the given time range
+
+        Parameters
+        ----------
+
+        min_time: float | None
+            Start time of the extracted segment
+
+        max_time: float | None
+            End time of the extracted segment
+
+        inplace: bool
+            If True, modifies the data in-place and returns self
+
+        Returns
+        -------
+
+        Data2D
+            The data in the given time interval
+
+        """
+
+        if min_time is None:
+            min_time = -np.inf
+        if max_time is None:
+            max_time = np.inf
+
+        start_idx = self.closest_time(min_time)[0]
+        end_idx = self.closest_time(max_time)[0]
+
+        if self.signal_raw_UV.ndim == 1:
+            self.time = self.time[start_idx: end_idx + 1]
+            self.chrom_1D = self.chrom_1D[start_idx: end_idx + 1]
+            return self
+        else:
+            self.time = self.time[start_idx: end_idx + 1]
+            self.chrom_2D = self.chrom_2D[:, start_idx: end_idx + 1]
+            return self
+
+
     def from_2D_to_1D(self):
         """
         Collapse a 2D UV/DAD chromatogram into a 1D chromatographic trace.
@@ -184,6 +247,7 @@ class Chromatogram:
         """
         if self.signal_raw_UV.ndim == 2:
             self.chrom_1D = np.mean(self.chrom_2D, axis=0)
+            self.chrom_1D = self.chrom_1D + np.abs(np.min(self.chrom_1D))
 
     def correct_baseline(self, base_lambdas: NDArray = np.logspace(1, 12, 10), d: int = 2, n: int = 20, method: Literal[ "erpls", "flatfit"] = "erpls", p = 0.03):
         """
@@ -237,7 +301,6 @@ class Chromatogram:
 
             # Select the smoothing parameter with the lowest estimated error.
             ind = np.argmin(err)
-
             # Compute the final baseline with the selected parameter.
             z = airPLS(self.chrom_1D, base_lambdas[ind], d, n)
 
@@ -353,7 +416,7 @@ class Chromatogram:
 
         self.chrom_1D = z + b
 
-    def detect_peaks(self, noise_thresh: int = 2, height_ratio: int = 25, distance_ratio = 400, width = 3, wlen: int = 250, remove_0_width = False):
+    def detect_peaks(self, noise_thresh: int = 4, height_ratio: int = 30, distance_ratio = 400, width = 3, wlen: int = 250, remove_0_width = False):
 
         """
         Detect chromatographic peaks in the processed 1D chromatogram.
@@ -416,6 +479,7 @@ class Chromatogram:
 
         # Locate candidate peak apices from the second derivative and original signal.
         apex_loc = findMin(dz2, self.chrom_1D, noise_thresh, height_ratio, distance, width)
+        print(self.time[apex_loc])
 
         # Estimate preliminary peak boundaries around each detected apex.
         left, right = peakStartEnd(self.chrom_1D, apex_loc)
@@ -508,13 +572,11 @@ class Chromatogram:
         # Step 1: Merge individual peaks into groups if their boundaries overlap.
         merged_peaks = merge_overlapping_peaks(self.chrom_1D, self.peaks)
         self.peaks = merged_peaks
-
         # Step 2: Extend the boundaries of merged peaks.
         # The extension is computed based on the background standard deviation,
         # allowing a more comprehensive inclusion of the peak's tail region.
         background_std = estimate_background_noise(self.chrom_1D, self.peaks)
         self.peaks = expand_peaks(self.chrom_1D, self.peaks, background_std)
-
         # Initialize a plot to visualize the chromatogram and deconvolution progress.
         plt.figure()
         plt.plot(self.time, self.chrom_1D)
@@ -578,7 +640,7 @@ class Chromatogram:
         # Compute the retention time shift (MS minus UV) to align the two datasets.
         self.shift = loc_main_peak_MS - loc_main_peak_UV
 
-    def getMSspec(self):
+    def getMSspec(self, model):
         """
         Extract MS spectra for each detected peak using the Simplisma algorithm.
 
@@ -645,33 +707,55 @@ class Chromatogram:
                 return closest_index
 
         # Align the MS and UV chromatograms by computing the retention time shift.
-        self.UVtoMSshift()
-
+        if self.shift == None:
+            self.UVtoMSshift()
         # Iterate over each detected peak and extract corresponding MS spectra.
         for idx, peak in enumerate(self.peaks):
             # Method 1 (commented out): Extract spectra at peak maxima.
-            # maxima_UV = self.time[np.asarray(peak.all_maxima)] + self.shift
-            # maxima_MS = find_nearest_index(self.time_MS, maxima_UV)
-            # spectra = self.chrom_2D_MS[:, maxima_MS].T
+            maxima_UV = self.time[np.asarray(peak.all_maxima)] + self.shift
+            maxima_MS = find_nearest_index(self.time_MS, maxima_UV)
+            spectra = self.chrom_2D_MS[:, maxima_MS].T
 
             # Method 2 (active): Use peak boundaries with the computed shift.
             # Determine the MS time boundaries corresponding to the UV peak boundaries.
-            start_time_UV = self.time[peak.left] + self.shift
-            end_time_UV = self.time[peak.right] + self.shift
+
+            #start_time_UV = self.time[peak.left] + self.shift
+            #end_time_UV = self.time[peak.right] + self.shift
+
             # Find the nearest indices on the MS time axis to these shifted boundaries.
-            start_loc_MS = find_nearest_index(self.time_MS, start_time_UV)
-            end_loc_MS = find_nearest_index(self.time_MS, end_time_UV)
+            #start_loc_MS = find_nearest_index(self.time_MS, start_time_UV)
+            #end_loc_MS = find_nearest_index(self.time_MS, end_time_UV)
+
             # Extract the segment of the 2D MS data corresponding to the peak region.
-            peak_data = self.chrom_2D_MS[:, start_loc_MS[0]: end_loc_MS[0]]
+
+            #peak_data = self.chrom_2D_MS[:, start_loc_MS[0]: end_loc_MS[0]]
+
             # Apply the Simplisma algorithm to the extracted MS data.
             # The number of components is determined by the number of maxima in the peak.
-            spectra, initial_concs = simplisma(peak_data, len(peak.all_maxima), 5)
+            #spectra, initial_concs = simplisma(peak_data, len(peak.all_maxima), 5)
+
+            #concs, mse, _ = fit_peak_model(peak_data, model, peak, spectra=spectra)
+
+            # Step 5: Extract corresponding spectra from the computed concentrations.
+            # This step transforms the concentration profiles into spectral information.
+
+            #spectra, mse = spectra_from_concentrations(peak_data, concs)
+
+            # Step 6: Normalize the spectra along the wavelength axis to stabilize scaling.
+            # A small constant (1e-7) is added to avoid division by zero.
+            #norm_factors = np.mean(spectra, axis=1) + 1e-7
+            #spectra = (spectra.T / norm_factors).T
+            #concs = (concs.T * norm_factors).T
+
+            # Step 7: Save the deconvolved concentration and spectral data back to the peak.
+            #self.peaks[idx].concentrations = concs
+            self.peaks[idx].spectra_MS = spectra
 
             # (Optional normalization commented out)
             # norm_factors = np.mean(spectra, axis=1) + 1e-7
             # spectra = (spectra.T / norm_factors).T
 
-            # Save the extracted MS spectra to the current peak.
-            self.peaks[idx].spectra_MS = spectra
+            # Save the extracted MS spectra to the current peak
+            #self.peaks[idx].spectra_MS = spectra
             # Optionally, store initial concentrations:
             # self.peaks[idx].concentrations = initial_concs

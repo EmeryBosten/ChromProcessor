@@ -27,7 +27,7 @@ chrom.correct_baseline()
 chrom.remove_noise()
 chrom.detect_peaks()
 
-fig, axs = plt.subplots(2,1)
+fig, axs = plt.subplots(3,1)
 axs[0].plot(chrom.time,chrom.chrom_1D)
 plt.xlabel("Time", fontsize=12.5)
 plt.ylabel("Absorbance", fontsize=12.5)
@@ -45,12 +45,16 @@ filenames = [
 cmps = [pd.read_csv(base_path / f, sep="\t", encoding="utf-16").to_numpy() for f in filenames]
 
 for cmp in cmps:
-    plt.plot(cmp[:,0], cmp[:,1] - base, linewidth=1.25)
+    axs[2].plot(cmp[500:-1,0], cmp[500:-1,1], linewidth=2)
 
-for cmp in cmps:
-    axs[1].plot(cmp[:,0], cmp[:,1], linewidth=1.25)
+for peak in chrom.peaks:
+    axs[2].plot(chrom.time[peak.all_maxima],0, marker='|', linestyle='None', color = "red", linewidth=2)
+
+axs[1].plot(chrom.time[:-1],np.diff(y), color="blue",linewidth=2)
+axs[1].plot(chrom.time[:-1],np.diff(chrom.chrom_1D), color="black",linewidth=1)
+
 
 #plt.plot(x[apex_loc], -5*np.ones_like(apex_loc), '|r', linewidth=1)
-plt.xlabel("Time", fontsize=12.5)
-plt.ylabel("Absorbance", fontsize=12.5)
+#plt.xlabel("Time", fontsize=12.5)
+#plt.ylabel("Absorbance", fontsize=12.5)
 plt.show()

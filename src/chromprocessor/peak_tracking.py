@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.optimize import linear_sum_assignment
 
 # functions for peak tracking
 def angle_btv(yA, yB):
@@ -132,7 +133,8 @@ def SimMeasurementUV(numPeaks1, numPeaks2,
             heightSim[i, j] = 1.0 - abs(heights1[i] - heights2[j])
 
             # Position similarity
-            posSim[i, j] = 1.0 - abs(rrts1[i] - rrts2[j])
+            if abs(i-j) < 4:
+                posSim[i, j] = 1.0 - abs(rrts1[i] - rrts2[j])
 
     return simUV, heightSim, posSim
 
@@ -164,10 +166,11 @@ def SimMeasurementMS(numPeaks1, numPeaks2,
             heightSim[i, j] = 1.0 - abs(heights1[i] - heights2[j])
 
             # MS similarity
-            countMS[i, j] = countHits(
-                MSpeaks(MSspec1[i]),
-                MSpeaks(MSspec2[j])
-            )
+            posMS1, int1 =  MSpeaks(MSspec1[i])
+            posMS2, int2 = MSpeaks(MSspec2[j])
+            countMS[i, j] = MS_similarity(
+                posMS1, int1, posMS2, int2)
+
 
             # Position similarity
             posSim[i, j] = 1.0 - abs(rrts1[i] - rrts2[j])
@@ -175,69 +178,43 @@ def SimMeasurementMS(numPeaks1, numPeaks2,
     return heightSim, countMS, posSim
 
 
-def chosenPairUV(simUV, heightSim, posSim):
-    """
-    Matches peaks across two different chromatograms.
+def chosenPairUV(
+        simUV,
+        heightSim,
+        posSim,
+        score_threshold=0.3):
 
-    simUV      : similarity coefficients of UV spectra
-    heightSim  : similarity measurement of peak height
-    posSim     : position similarity
-    """
+    Scores = ScoreFunctionUV(
+        simUV,
+        heightSim,
+        posSim
+    )
 
-    row = simUV.shape[0]
+    n_rows, n_cols = Scores.shape
 
-    # Compute the score for each pair
-    Scores = ScoreFunctionUV(simUV, heightSim, posSim)
+    n = max(n_rows, n_cols)
 
-    # Find maximum score per row
-    pairscore = np.max(Scores, axis=1)
-    c1 = np.arange(row)  # MATLAB (1:row)' → Python 0-based indices
+    padded = np.zeros((n, n))
+    padded[:n_rows, :n_cols] = Scores
 
-    # Handle mismatched matrix sizes
-    if Scores.shape[0] != Scores.shape[1]:
-        mismatch = Scores.shape[0] - Scores.shape[1]
+    cost = -padded
 
-        # Sort rows by score (ascending)
-        idx = np.argsort(pairscore)[:mismatch]
+    rows, cols = linear_sum_assignment(cost)
 
-        Scores = np.delete(Scores, idx, axis=0)
-        c1 = np.delete(c1, idx)
+    pairs = []
 
-    # Find best matching column for each row
-    c2 = np.argmax(Scores, axis=1)
+    for r, c in zip(rows, cols):
 
-    pairs = np.column_stack((c1, c2))
+        # ignore assignments to dummy peaks
+        if r >= n_rows or c >= n_cols:
+            continue
 
-    # ---- Check for duplicate matches ----
-    if len(np.unique(pairs[:, 1])) != len(pairs[:, 1]):
+        if Scores[r, c] < score_threshold:
+            continue
 
-        _, w = np.unique(pairs[:, 1], return_index=True)
-        w = np.sort(w)
+        pairs.append((r, c))
 
-        duplicate_indices = np.setdiff1d(np.arange(len(pairs)), w)
-        list_duplicates = np.unique(c2[duplicate_indices])
-
-        for dup in list_duplicates:
-            # Indices of duplicate matches
-            inter_ind = np.where(pairs[:, 1] == dup)[0]
-
-            # Find best pair among duplicates
-            row_scores = np.max(Scores[inter_ind, :], axis=1)
-            interMaxind = inter_ind[np.argmax(row_scores)]
-
-            # Indices to reassign
-            pairsToChangeInd = inter_ind[inter_ind != interMaxind]
-
-            for idx in pairsToChangeInd:
-                availPeaks = np.arange(Scores.shape[1])
-                used = np.unique(pairs[:, 1])
-                availPeaks = np.setdiff1d(availPeaks, used)
-
-                if availPeaks.size == 0:
-                    break
-
-                secind = availPeaks[np.argmax(Scores[idx, availPeaks])]
-                pairs[idx, 1] = secind
+    pairs = np.asarray(pairs)
 
     return pairs, Scores
 
@@ -251,9 +228,9 @@ def ScoreFunctionUV(simUV, heightSim, posSim):
     posSim    : position similarity
     """
 
-    a = 1/3
-    b = 1/3
-    c = 1/3
+    a = 0.6
+    b = 0.0
+    c = 0.4
 
     Score = (a * simUV + b * heightSim + c * posSim) / (a + b + c)
 
@@ -269,133 +246,205 @@ def ScoreFunctionMS(heightSim, countMS, posSim):
     posSim    : position similarity
     """
 
-    a = 0.2
-    b = 0.6
-    c = 0.2
+    a = 0
+    b = 1
+    c = 0
 
     Score = (a * heightSim + b * countMS + c * posSim) / (a + b + c)
 
     return Score
 
 
-def chosenPairMS(heightSim, countMS, posSim):
+def chosenPairMS(heightSim, countMS, posSim, score_threshold = 0.2):
     """
     Matches peaks across two different chromatograms.
 
     heightSim  : similarity measurement of peak height
     countMS    : MS similarity
     posSim     : position similarity
+    score_threshold :
     """
 
-    row = countMS.shape[0]
+    Scores = ScoreFunctionMS(
+        heightSim,
+        countMS,
+        posSim
+    )
 
-    # Compute the score for each pair
-    Scores = ScoreFunctionMS(heightSim, countMS, posSim)
+    n_rows, n_cols = Scores.shape
 
-    # Find maximum score per row
-    pairscore = np.max(Scores, axis=1)
-    c1 = np.arange(row)  # MATLAB (1:row)' → Python 0-based indices
+    n = max(n_rows, n_cols)
 
-    # Handle mismatched matrix sizes
-    if Scores.shape[0] != Scores.shape[1]:
-        mismatch = Scores.shape[0] - Scores.shape[1]
+    padded = np.zeros((n, n))
+    padded[:n_rows, :n_cols] = Scores
 
-        # Sort rows by score (ascending)
-        idx = np.argsort(pairscore)[:mismatch]
+    cost = -padded
 
-        Scores = np.delete(Scores, idx, axis=0)
-        c1 = np.delete(c1, idx)
+    rows, cols = linear_sum_assignment(cost)
 
-    # Find best matching column for each row
-    c2 = np.argmax(Scores, axis=1)
+    pairs = []
 
-    pairs = np.column_stack((c1, c2))
+    for r, c in zip(rows, cols):
 
-    # ---- Check for duplicate matches ----
-    if len(np.unique(pairs[:, 1])) != len(pairs[:, 1]):
+        # ignore assignments to dummy peaks
+        if r >= n_rows or c >= n_cols:
+            continue
 
-        _, w = np.unique(pairs[:, 1], return_index=True)
-        w = np.sort(w)
+        if Scores[r, c] < score_threshold:
+            continue
 
-        duplicate_indices = np.setdiff1d(np.arange(len(pairs)), w)
-        list_duplicates = np.unique(c2[duplicate_indices])
+        pairs.append((r, c))
 
-        for dup in list_duplicates:
-            # Indices of duplicate matches
-            inter_ind = np.where(pairs[:, 1] == dup)[0]
-
-            # Find best pair among duplicates
-            row_scores = np.max(Scores[inter_ind, :], axis=1)
-            interMaxind = inter_ind[np.argmax(row_scores)]
-
-            # Indices to reassign
-            pairsToChangeInd = inter_ind[inter_ind != interMaxind]
-
-            for idx in pairsToChangeInd:
-                availPeaks = np.arange(Scores.shape[1])
-                used = np.unique(pairs[:, 1])
-                availPeaks = np.setdiff1d(availPeaks, used)
-
-                if availPeaks.size == 0:
-                    break
-
-                secind = availPeaks[np.argmax(Scores[idx, availPeaks])]
-                pairs[idx, 1] = secind
+    pairs = np.asarray(pairs)
 
     return pairs, Scores
 
 
-def MSpeaks(msspec):
-    """
-    Finds most prominent MS peaks
 
-    msspec  : MS spectrum
+def MSpeaks(msspec, n_peaks=15, merge_tol=3):
+    """
+    Extract dominant MS peaks.
+
+    Parameters
+    ----------
+    msspec : ndarray
+        Mass spectrum.
+    n_peaks : int
+        Number of candidate peaks to keep.
+    merge_tol : int
+        Merge peaks within this many bins.
+
+    Returns
+    -------
+    mz : ndarray
+        Peak positions.
+    intensity : ndarray
+        Peak intensities.
     """
 
     msspec = np.asarray(msspec)
 
-    # Step 1: Get top 15 max values and their indices
-    indices = np.argpartition(msspec, -5)[-5:]
-    stored = msspec[indices]
+    if np.count_nonzero(msspec) == 0:
+        return np.array([]), np.array([])
 
-    # Step 2: Sort indices for easier grouping
-    sort_order = np.argsort(indices)
-    sorted_indices = indices[sort_order]
-    sorted_values = stored[sort_order]
+    n_peaks = min(n_peaks, len(msspec))
 
-    # Step 3: Initialize grouping
+    # strongest candidate peaks
+    indices = np.argpartition(msspec, -n_peaks)[-n_peaks:]
+    values = msspec[indices]
+
+    # sort by m/z
+    order = np.argsort(indices)
+    indices = indices[order]
+    values = values[order]
+
     groups = []
-    current_group = [sorted_indices[0]]
-    current_values = [sorted_values[0]]
+    group_idx = [indices[0]]
+    group_val = [values[0]]
 
-    for i in range(1, len(sorted_indices)):
-        if sorted_indices[i] - sorted_indices[i - 1] <= 3:
-            # Same group
-            current_group.append(sorted_indices[i])
-            current_values.append(sorted_values[i])
+    for i in range(1, len(indices)):
+
+        if indices[i] - indices[i-1] <= merge_tol:
+
+            group_idx.append(indices[i])
+            group_val.append(values[i])
+
         else:
-            # New group
-            groups.append({
-                "indices": current_group,
-                "values": current_values
-            })
-            current_group = [sorted_indices[i]]
-            current_values = [sorted_values[i]]
 
-    # Add the last group
-    groups.append({
-        "indices": current_group,
-        "values": current_values
-    })
+            groups.append((group_idx, group_val))
 
-    # Step 4: From each group, select the index with the highest value
-    final_indices = []
-    for g in groups:
-        max_idx = np.argmax(g["values"])
-        final_indices.append(g["indices"][max_idx])
+            group_idx = [indices[i]]
+            group_val = [values[i]]
 
-    # Step 5: Sort the final indices
-    final_indices = np.sort(final_indices)
+    groups.append((group_idx, group_val))
 
-    return final_indices
+    final_idx = []
+    final_val = []
+
+    for idxs, vals in groups:
+
+        k = np.argmax(vals)
+
+        final_idx.append(idxs[k])
+        final_val.append(vals[k])
+
+    final_idx = np.asarray(final_idx)
+    final_val = np.asarray(final_val)
+
+    # normalize to base peak
+    final_val = final_val / np.max(final_val)
+
+    return final_idx, final_val
+
+def MS_similarity(
+        mz1,
+        int1,
+        mz2,
+        int2,
+        mz_tol=3):
+    """
+    Compare two MS spectra.
+
+    Parameters
+    ----------
+    mz1, int1 : spectrum 1
+    mz2, int2 : spectrum 2
+
+    Returns
+    -------
+    score : float
+        Similarity between 0 and 1.
+    """
+
+    mz1 = np.asarray(mz1)
+    mz2 = np.asarray(mz2)
+
+    int1 = np.asarray(int1, dtype=float)
+    int2 = np.asarray(int2, dtype=float)
+
+    if len(mz1) == 0 or len(mz2) == 0:
+        return 0.0
+
+    # normalize
+    int1 = int1 / np.max(int1)
+    int2 = int2 / np.max(int2)
+
+    used2 = set()
+
+    score = 0.0
+    max_score = 0.0
+
+    # process strongest ions first
+    order1 = np.argsort(int1)[::-1]
+
+    for rank, i in enumerate(order1):
+
+        weight = int1[i]  # strongest peaks contribute most
+
+        max_score += weight
+
+        diff = np.abs(mz2 - mz1[i])
+
+        if len(diff) == 0:
+            continue
+
+        j = np.argmin(diff)
+
+        if diff[j] > mz_tol:
+            continue
+
+        if j in used2:
+            continue
+
+        used2.add(j)
+
+        mz_score = 1.0 - diff[j] / mz_tol
+
+        intensity_score = np.exp(
+            -abs(int1[i] - int2[j])
+        )
+
+        score += weight * mz_score * intensity_score
+
+    return score / max_score
 

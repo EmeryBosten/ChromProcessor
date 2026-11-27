@@ -9,8 +9,8 @@ base_path = Path(r"C:\Users\emery\OneDrive - KU Leuven\Chromatograms\CNN\ISO40")
 
 chrom = pd.read_csv(base_path / "MIX_F10.CSV", sep="\t", encoding="utf-16").to_numpy()
 
-x = chrom[:,0]
-y = chrom[:,1]
+x = chrom[500:-1,0]
+y = chrom[500:-1,1]
 
 noise = 0.00 * (np.random.rand(len(y)) - 0.5)
 y = y + noise
@@ -39,7 +39,7 @@ filenames = [
 cmps = [pd.read_csv(base_path / f, sep="\t", encoding="utf-16").to_numpy() for f in filenames]
 
 for cmp in cmps:
-    axs[2].plot(cmp[:,0], cmp[:,1], linewidth=2)
+    axs[2].plot(cmp[500:-1,0], cmp[500:-1,1], linewidth=2)
 
 for peak in chrom.peaks:
     axs[2].plot(chrom.time[peak.all_maxima],0, marker='|', linestyle='None', color = "red", linewidth=2)

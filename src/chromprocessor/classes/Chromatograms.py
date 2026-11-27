@@ -45,7 +45,7 @@ class Chromatograms:
     compounds: List[Compound]
     """List of compounds identified by aligning and tracking peaks across chromatograms."""
 
-    def __init__(self, chromatograms: List, MS: Any):
+    def __init__(self, chromatograms: List, MS: Any, UV: Any):
         """
         Initialize a Chromatograms container with a list of chromatogram objects.
 
@@ -58,8 +58,9 @@ class Chromatograms:
         """
         self.chromatograms = chromatograms
         self.MS = MS
+        self.UV = UV
 
-    def track_peaks(self, preprocessing=False, height_ratio=25, distance_ratio=400, width=3, remove_0_width=True):
+    def track_peaks(self, preprocessing=False, height_ratio=25, distance_ratio=400, width=3, remove_0_width=True, already_detected = False):
         """
         Detect and track peaks across multiple chromatograms, returning a retention time table.
 
@@ -107,18 +108,21 @@ class Chromatograms:
 
         # Detect peaks and perform deconvolution/extraction for each chromatogram.
         multi_peaks = []
-        for chrom in self.chromatograms:
-            # Detect peaks using given parameters.
-            chrom.detect_peaks(height_ratio=height_ratio, width=width, distance_ratio=distance_ratio,
-                               remove_0_width=remove_0_width)
-            # For 2D UV chromatograms: deconvolve peaks using a FraserSuzuki model.
-            if chrom.chrom_2D is not None:
-                chrom.deconvolve_peaks(FraserSuzuki())
-            # For MS data: extract MS spectra using Simplisma.
-            if chrom.chrom_2D_MS is not None:
-                chrom.getMSspec()
-            multi_peaks.append(chrom.peaks)
-
+        if already_detected == False:
+            for chrom in self.chromatograms:
+                # Detect peaks using given parameters.
+                chrom.detect_peaks(height_ratio=height_ratio, width=width, distance_ratio=distance_ratio,
+                                   remove_0_width=remove_0_width)
+                # For 2D UV chromatograms: deconvolve peaks using a FraserSuzuki model.
+                if chrom.chrom_2D is not None:
+                    chrom.deconvolve_peaks(FraserSuzuki())
+                # For MS data: extract MS spectra using Simplisma.
+                if chrom.chrom_2D_MS is not None:
+                    chrom.getMSspec(FraserSuzuki())
+                multi_peaks.append(chrom.peaks)
+        else:
+            for chrom in self.chromatograms:
+                multi_peaks.append(chrom.peaks)
         # Helper to extract metrics from peaks for each chromatogram.
         def extract_metrics(multi_peaks):
             Specs_UV, Specs_MS = [], []
@@ -145,13 +149,13 @@ class Chromatograms:
                                          self.chromatograms[chrom_idx].time_MS,
                                          self.chromatograms[chrom_idx].shift)[0]
                         )
-                    else:
+                    if self.UV:
                         chrom_peak_data.append(peak.data(self.chromatograms[chrom_idx].chrom_2D))
                     # Loop through all detected maxima for the peak.
                     for j in range(len(peak.all_maxima)):
                         if self.MS:
                             chrom_Specs_MS.append(peak.spectra_MS[j])
-                        else:
+                        if self.UV:
                             chrom_Specs_UV.append(peak.spectra[j])
                             chrom_Concs.append(peak.concentrations[j])
                         chrom_Peak_heights.append(peak.all_maxima[j])
@@ -196,7 +200,7 @@ class Chromatograms:
                 )
                 pairs, _ = chosenPairMS(heightSim, countMS, posSim)
                 Tracks.append(pairs)
-            else:
+            if self.UV:
                 simUV, heightSim, posSim = SimMeasurementUV(
                     MaxNumPeaks, numPeaks[i],
                     Specs_UV[indMaxNumPeaks], Specs_UV[i],
@@ -221,7 +225,7 @@ class Chromatograms:
             spectra_UV = [[None for _ in range(n_cols)] for _ in range(max_num_peaks)] if len(
                 Specs_UV[0]) != 0 else None
             concentrations = [[None for _ in range(n_cols)] for _ in range(max_num_peaks)] if (
-                        not self.MS and len(Specs_UV[0]) != 0) else None
+                        not self.MS and len(Specs_UV[0]) != 0) or self.UV else None
             spectra_MS = [[None for _ in range(n_cols)] for _ in range(max_num_peaks)] if (
                         self.MS and len(Specs_MS[0]) != 0) else None
             PeakTable = [[None for _ in range(n_cols)] for _ in range(max_num_peaks)]
@@ -275,7 +279,7 @@ class Chromatograms:
         For each compound missing a peak (i.e. where a None is found in its retention times),
         perform deconvolution on an adjacent chromatogram's peak data in order to fill in the gap.
 
-        For the compound at the first chromatogram (index 0), the next chromatogram on the right
+        For the compound at the first position (index 0), the next peak on the right
         is used; otherwise, the closest neighboring compound is selected based on retention times.
         The deconvolution is performed using the FraserSuzuki model and the extracted spectra are normalized.
         Compound information is updated accordingly.
