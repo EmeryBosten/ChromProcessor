@@ -461,7 +461,7 @@ plt.plot(chrom.time,chrom.chrom_1D, linewidth=2)
 for idx, peak in enumerate(chrom.peaks):
     for j in range(chrom.peaks[idx].concentrations.shape[0]):
         plt.plot(chrom.peaks[idx].time(chrom.time), chrom.peaks[idx].concentrations[j], linewidth=2, color = colors[j])
-chrom.getMSspec()
+chrom.getMSspec(FraserSuzuki())
 
 #plot spectra
 #select compound group
@@ -558,7 +558,7 @@ plt.plot(chrom.time,chrom.chrom_1D, linewidth=2)
 for idx, peak in enumerate(chrom.peaks):
     for j in range(chrom.peaks[idx].concentrations.shape[0]):
         plt.plot(chrom.peaks[idx].time(chrom.time), chrom.peaks[idx].concentrations[j], linewidth=2, color = colors[j])
-chrom.getMSspec()
+chrom.getMSspec(FraserSuzuki())
 
 #plot spectra
 #select compound group

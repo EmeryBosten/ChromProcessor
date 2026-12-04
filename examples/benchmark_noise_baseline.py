@@ -216,7 +216,7 @@ def process(i, j):
     x = (Signal - added_noise - baseline).astype(float)
     xbaseline = (Signal - added_noise).astype(float)
 
-    chrom = Chromatogram(y, None, None, None, np.linspace(0,10,len(y)))
+    chrom = Chromatogram(y, None, None, None, np.linspace(0,10,len(y)),time_MS=None)
     chrom.remove_blank()
 
     # processing of chromatogram
