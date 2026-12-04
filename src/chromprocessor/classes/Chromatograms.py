@@ -4,7 +4,7 @@ import pandas as pd
 from typing import List, Any
 from matplotlib import pyplot as plt
 
-from . import Chromatogram
+from . import Chromatogram, Peak
 from .Compound import Compound
 from ..deconvolution import spectra_from_concentrations, fit_peak_model
 from ..peak_models import FraserSuzuki
@@ -140,31 +140,68 @@ class Chromatograms:
                 chrom_rts = []
                 chrom_peak_data = []
                 for peak in peaks:
-                    # Retrieve 2D data depending on whether MS data is available.
-                    if self.MS:
-                        # For MS: use MS-specific extraction.
-                        chrom_peak_data.append(
-                            peak.data_MS(self.chromatograms[chrom_idx].chrom_2D_MS,
-                                         self.chromatograms[chrom_idx].time,
-                                         self.chromatograms[chrom_idx].time_MS,
-                                         self.chromatograms[chrom_idx].shift)[0]
-                        )
+
+                    # Extract peak-region data once per peak group
+                    peak_data_uv = None
+                    peak_data_ms = None
+
                     if self.UV:
-                        chrom_peak_data.append(peak.data(self.chromatograms[chrom_idx].chrom_2D))
-                    # Loop through all detected maxima for the peak.
-                    for j in range(len(peak.all_maxima)):
-                        if self.MS:
-                            chrom_Specs_MS.append(peak.spectra_MS[j])
-                        if self.UV:
-                            chrom_Specs_UV.append(peak.spectra[j])
-                            chrom_Concs.append(peak.concentrations[j])
-                        chrom_Peak_heights.append(peak.all_maxima[j])
-                        # Normalize retention time relative to the end of the time axis.
-                        chrom_relative_rts.append(
-                            self.chromatograms[chrom_idx].time[peak.all_maxima[j]] /
-                            self.chromatograms[chrom_idx].time[-1]
+                        peak_data_uv = peak.data(
+                            self.chromatograms[chrom_idx].chrom_2D
                         )
-                        chrom_rts.append(self.chromatograms[chrom_idx].time[peak.all_maxima[j]])
+
+                    if self.MS:
+                        peak_data_ms = peak.data_MS(
+                            self.chromatograms[chrom_idx].chrom_2D_MS,
+                            self.chromatograms[chrom_idx].time,
+                            self.chromatograms[chrom_idx].time_MS,
+                            self.chromatograms[chrom_idx].shift
+                        )[0]
+
+                    # Store information once per resolved component
+                    for j in range(len(peak.all_maxima)):
+
+                        if self.MS:
+                            chrom_Specs_MS.append(
+                                peak.spectra_MS[j]
+                            )
+
+                        if self.UV:
+                            chrom_Specs_UV.append(
+                                peak.spectra[j]
+                            )
+
+                        if peak.concentrations is not None:
+                            chrom_Concs.append(
+                                peak.concentrations[j]
+                            )
+
+                        chrom_Peak_heights.append(
+                            peak.all_maxima[j]
+                        )
+
+                        chrom_relative_rts.append(
+                            self.chromatograms[chrom_idx].time[peak.all_maxima[j]]
+                            / self.chromatograms[chrom_idx].time[-1]
+                        )
+
+                        chrom_rts.append(
+                            self.chromatograms[chrom_idx].time[peak.all_maxima[j]]
+                        )
+
+                        # IMPORTANT:
+                        # peak_data must have exactly the same indexing
+                        # as rts, concentrations and spectra
+                        if self.UV:
+                            chrom_peak_data.append(
+                                peak_data_uv
+                            )
+
+                        elif self.MS:
+                            chrom_peak_data.append(
+                                peak_data_ms
+                            )
+
                 Specs_UV.append(chrom_Specs_UV)
                 if self.MS:
                     Specs_MS.append(chrom_Specs_MS)
@@ -274,7 +311,7 @@ class Chromatograms:
         # Return a DataFrame of retention times and the list of peak lists.
         return pd.DataFrame(summaryPeaks), multi_peaks
 
-    def deconvolute_missing_peaks(self):
+    def deconvolute_missing_peaks(self, reference_chrom = None):
         """
         For each compound missing a peak (i.e. where a None is found in its retention times),
         perform deconvolution on an adjacent chromatogram's peak data in order to fill in the gap.
@@ -286,7 +323,7 @@ class Chromatograms:
         """
 
         # Helper to perform deconvolution on missing peak data and update the compound.
-        def process_missing_peak(compound, ref_comp_index, missing_index, peak_data_extractor):
+        def process_missing_peak(compound, ref_comp_index, missing_index, peak_data_extractor, reference_chrom = reference_chrom):
             """
             Process the missing peak for a given compound using peak data from the reference compound.
 
@@ -310,15 +347,17 @@ class Chromatograms:
             model = FraserSuzuki()
 
             # Depending on data type, choose MS or UV extraction.
+            if reference_chrom == None:
+                reference_chrom = missing_index + 1
             if self.MS:
                 spectra = np.asarray([
-                    compound.spectra_MS[missing_index + 1],
-                    self.compounds[ref_comp_index].spectra_MS[missing_index + 1]
+                    compound.spectra_MS[reference_chrom],
+                    self.compounds[ref_comp_index].spectra_MS[reference_chrom]
                 ])
             else:
                 spectra = np.asarray([
-                    compound.spectra_UV[missing_index + 1],
-                    self.compounds[ref_comp_index].spectra_UV[missing_index + 1]
+                    compound.spectra_UV[reference_chrom],
+                    self.compounds[ref_comp_index].spectra_UV[reference_chrom]
                 ])
 
             # Perform deconvolution with a fixed number (n_comps=2) of components.

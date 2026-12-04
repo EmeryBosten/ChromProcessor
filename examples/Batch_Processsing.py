@@ -141,7 +141,7 @@ print(chroms.compounds[1].retention_times)
 # Attempt to recover compounds that were not initially detected
 # in one or more chromatograms.
 
-chroms.deconvolute_missing_peaks()
+chroms.deconvolute_missing_peaks(reference_chrom=2)
 
 print(chroms.compounds[1].retention_times)
 

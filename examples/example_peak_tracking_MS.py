@@ -267,6 +267,6 @@ print(retentionTimeTable)
 
 # Recover compounds that were not initially detected in one of the
 # chromatograms
-chroms.deconvolute_missing_peaks()
+chroms.deconvolute_missing_peaks(reference_chrom=0)
 
 

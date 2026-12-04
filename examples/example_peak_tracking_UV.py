@@ -215,6 +215,6 @@ for g in [1, 2, 3, 5 ]:
 
 # Track compounds across chromatograms based on retention
 # behavior and UV spectral similarity
-chroms = Chromatograms([chrom1, chrom2],False)
+chroms = Chromatograms([chrom1, chrom2],False, UV=True)
 [retentionTimeTable, multi_peaks] = chroms.track_peaks(preprocessing=True, height_ratio=10, width = 0, remove_0_width=True)
 print(retentionTimeTable)
