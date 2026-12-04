@@ -1,3 +1,126 @@
+"""
+Simulation Benchmark: Multivariate Peak Deconvolution Using UV and MS Data
+==========================================================================
+
+This script evaluates the deconvolution capabilities of ChromProcessor
+on synthetic chromatograms with known ground truth.
+
+The benchmark generates overlapping chromatographic peaks, combines
+them with experimentally measured UV and mass spectra, and constructs
+realistic multi-dimensional chromatographic datasets. ChromProcessor
+is subsequently used to detect, deconvolute, and identify the
+individual compounds.
+
+The recovered concentration profiles and spectra are compared against
+the known simulation inputs to quantify deconvolution accuracy.
+
+Workflow
+--------
+1. Generate synthetic chromatographic peaks.
+2. Add controlled levels of white noise.
+3. Load experimentally measured UV spectra.
+4. Load experimentally measured mass spectra.
+5. Construct synthetic DAD and MS chromatograms.
+6. Detect chromatographic peaks.
+7. Perform peak deconvolution using the Fraser-Suzuki model.
+8. Extract UV and MS spectra for each recovered component.
+9. Compare recovered profiles and spectra against the ground truth.
+
+Benchmark Scenarios
+-------------------
+Two chromatographic separation scenarios are evaluated:
+
+Case 1: Partial Peak Overlap
+    Three compounds are separated with moderate overlap,
+    resulting in partially resolved peaks.
+
+Case 2: Complete Peak Overlap
+    Three compounds co-elute more strongly, creating a
+    substantially more difficult deconvolution problem.
+
+These scenarios assess the robustness of the deconvolution
+algorithm under increasingly challenging chromatographic
+conditions.
+
+Ground-Truth Spectral Data
+--------------------------
+UV spectra are obtained from experimentally measured JCAMP-DX files:
+
+- Testosterone
+- Paracetamol
+- Carbamazepine
+
+The spectra are interpolated onto a common wavelength grid
+between 210 and 310 nm before simulation.
+
+Mass spectra are obtained from experimentally measured datasets
+and interpolated onto a common m/z axis ranging from 50 to 300.
+
+Simulation Outputs
+------------------
+For each compound, the simulation provides:
+
+- True concentration profile
+- True UV spectrum
+- True mass spectrum
+
+These reference values enable direct validation of the recovered
+deconvolution results.
+
+Performance Evaluation
+----------------------
+Deconvolution performance is evaluated using two complementary metrics:
+
+R² Score
+    Measures the agreement between the original concentration
+    profiles and the reconstructed concentration profiles.
+
+Cosine Similarity
+    Measures spectral similarity between the original and
+    recovered UV/MS spectra.
+
+Values approaching 1 indicate near-perfect agreement.
+
+Visualizations
+--------------
+The script generates multiple plots showing:
+
+- Simulated chromatograms
+- Detected peak groups
+- Deconvoluted concentration profiles
+- Original UV spectra versus recovered UV spectra
+- Original MS spectra versus recovered MS spectra
+
+These visualizations permit qualitative inspection of the
+deconvolution results.
+
+Applications
+------------
+This benchmark can be used to:
+
+- Validate peak deconvolution performance.
+- Test algorithm robustness for overlapping peaks.
+- Assess recovery of UV spectra.
+- Assess recovery of mass spectra.
+- Compare alternative peak-shape models.
+- Benchmark future versions of ChromProcessor.
+
+Dependencies
+------------
+- NumPy
+- Matplotlib
+- scikit-learn
+- JCAMP
+- ChromProcessor
+
+Notes
+-----
+Because both the chromatographic profiles and spectral signatures are
+known exactly, this benchmark provides a controlled environment for
+evaluating deconvolution accuracy before applying the methodology to
+experimental chromatographic datasets.
+"""
+
 import numpy as np
 from matplotlib import pyplot as plt
 
@@ -11,6 +134,35 @@ from numpy.linalg import norm
 #functions to generate simulated chromatogram
 #peak shape
 def compute_gaussian_peak(x, A, loc, scale, asymmetry=None, eps=1e-7):
+    """
+        Generate a Gaussian or asymmetric Gaussian chromatographic peak.
+
+        Parameters
+        ----------
+        x : ndarray
+            Retention time axis.
+
+        A : float
+            Peak amplitude.
+
+        loc : float
+            Peak center (retention time).
+
+        scale : float
+            Peak width parameter (standard deviation).
+
+        asymmetry : float, optional
+            Peak asymmetry parameter controlling fronting or tailing.
+            If None, a symmetric Gaussian peak is generated.
+
+        eps : float, default=1e-7
+            Small constant preventing division by zero.
+
+        Returns
+        -------
+        ndarray
+            Simulated peak profile.
+        """
     if asymmetry is None:
         return A * np.exp((-(x - loc)**2) / (2 * scale**2))
     return A * np.exp(-1/2*((x - loc)/(eps + scale + asymmetry * (x - loc)))**2)
@@ -27,6 +179,41 @@ def apply_white_noise(x, A, snr, random_seed):
 
 #simulator class
 class Simulator:
+    """
+       Simulator for generating synthetic chromatograms with controlled
+       peak overlap, peak shape, and noise levels.
+
+       The simulator creates chromatograms consisting of multiple
+       Gaussian or asymmetric Gaussian peaks and can optionally add
+       white noise to emulate experimental conditions.
+
+       Parameters
+       ----------
+       time : float
+           Total chromatographic run time.
+
+       resolution : int
+           Number of sampled time points.
+
+       num_peaks : int
+           Number of chromatographic peaks.
+
+       snr_range : tuple
+           Minimum and maximum signal-to-noise ratio.
+
+       A_range : ndarray
+           Peak amplitudes.
+
+       loc : sequence
+           Peak retention times.
+
+       scale : sequence
+           Peak widths.
+
+       asymmetry_range : tuple or None
+           Range of asymmetry values used to model peak tailing
+           or fronting.
+       """
 
     def __init__(self,
                  time,
@@ -51,7 +238,27 @@ class Simulator:
 
 
     def run(self, random_seed):
+        """
+           Generate a synthetic chromatogram.
 
+           Parameters
+           ----------
+           random_seed : int
+               Seed used for reproducible simulation.
+
+           Returns
+           -------
+           tuple
+               (
+                   chromatogram,
+                   noisy_chromatogram,
+                   individual_peaks,
+                   peak_locations,
+                   peak_widths,
+                   peak_amplitudes,
+                   time_axis
+               )
+           """
         np.random.seed(random_seed)
 
         # Randomly obtain parameters of the peaks
@@ -90,6 +297,19 @@ class Simulator:
 # 1st chrom -> baseline separated
 
 def generateChrom(time,resolution,num_peaks, snr_range, A_range, loc, scale, asymmetry_range ):
+    """
+        Create a synthetic chromatogram and corresponding ground-truth
+        peak profiles.
+
+        This function serves as a convenience wrapper around the
+        Simulator class and returns both the noise-free and noisy
+        chromatograms together with the underlying peak parameters.
+
+        Returns
+        -------
+        tuple
+            Simulated chromatographic data and peak metadata.
+        """
     #initiate simulator
     simulator = Simulator(
         time=time, #add t min for highly retained peaks
@@ -274,6 +494,27 @@ print(r2_score(peaks_chrom1[1][chrom.peaks[0].left:chrom.peaks[0].right]*np.mean
 print(r2_score(peaks_chrom1[2][chrom.peaks[0].left:chrom.peaks[0].right]*np.mean(spec_UV_arr[2]), chrom.peaks[0].concentrations[1]))
 
 def cosine_similarity(A,B):
+    """
+       Compute cosine similarity between two spectra.
+
+       Parameters
+       ----------
+       A : ndarray
+           Reference spectrum.
+
+       B : ndarray
+           Recovered spectrum.
+
+       Returns
+       -------
+       float
+           Cosine similarity between the two spectra.
+
+       Notes
+       -----
+       A value of 1 indicates identical spectral shape, whereas
+       values approaching 0 indicate dissimilar spectra.
+       """
     # compute cosine similarity
     cosine = np.dot(A, B) / (norm(A) * norm(B))
     return cosine

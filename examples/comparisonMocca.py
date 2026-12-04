@@ -1,3 +1,133 @@
+"""
+Benchmark and Validation of MOCCA2 Peak Detection
+================================================
+
+This script evaluates the peak detection capabilities of MOCCA2 on a
+collection of experimental chromatograms originating from different
+sources, chromatographic conditions, and benchmark datasets.
+
+The primary objective is to assess the robustness of MOCCA2 peak
+detection across:
+
+- Isocratic separations
+- Gradient separations
+- Different compound mixtures
+- Real-world benchmark chromatograms
+- Published chromatographic datasets
+
+For each dataset, the following workflow is applied:
+
+1. Import chromatographic data.
+2. Construct a MOCCA2 Data2D object.
+3. Initialize a Chromatogram object.
+4. Visualize the raw chromatogram.
+5. Apply baseline correction.
+6. Detect chromatographic peaks.
+7. Report detected retention times.
+8. Compare the number and position of detected peaks across datasets.
+
+Datasets
+--------
+Chromatogram 1: ISO F10
+    Isocratic chromatogram acquired from the Autoencoder benchmark
+    dataset.
+
+Chromatogram 2: ISO40
+    Isocratic chromatogram containing a more complex compound mixture.
+
+Chromatogram 3: Gradient Separation (GRA)
+    Gradient chromatogram with manual baseline subtraction using an
+    experimentally measured blank chromatogram.
+
+Chromatogram 4: ISO30B
+    Isocratic chromatogram acquired at 210 nm for evaluation of MOCCA2
+    performance on an alternative UV wavelength.
+
+Chromatogram 5: ACN 10 min Benchmark
+    Experimental HPLC benchmark chromatogram from the ChromProcessor
+    validation study. The dataset consists of a diode-array detector
+    (DAD) measurement acquired under acetonitrile gradient conditions.
+
+Replication Dataset
+-------------------
+The final section reproduces peak detection results using chromatographic
+data extracted from the publication:
+
+    Wahab et al. (2024)
+
+This example demonstrates MOCCA2 performance on a published dataset and
+enables direct comparison with previously reported chromatographic
+analysis results.
+
+Visualization
+-------------
+For each dataset, the script displays:
+
+- Raw chromatogram
+- Baseline-corrected chromatogram
+- Detected peak positions
+
+Detected peak maxima are printed to the console as retention times.
+
+Peak Detection Parameters
+-------------------------
+Different minimum peak-height thresholds are used for each dataset to
+account for differences in signal intensity and noise level.
+
+Examples:
+
+- min_height=0.2 for ISO F10
+- min_height=3.0 for ISO40
+- min_height=1.0 for gradient datasets
+- min_height=0.1 for benchmark DAD data
+
+These values were empirically selected for the respective datasets and
+should not be interpreted as universally applicable settings.
+
+Optional Deconvolution
+----------------------
+Several sections contain commented examples of chromatographic
+deconvolution using the Fraser-Suzuki peak model:
+
+    chrom.deconvolve_peaks(
+        model="FraserSuzuki",
+        min_r2=0.999,
+        relaxe_concs=False,
+        max_comps=3
+    )
+
+These examples can be activated to evaluate MOCCA2's peak
+deconvolution capabilities in addition to peak detection.
+
+Dependencies
+------------
+- NumPy
+- Pandas
+- Matplotlib
+- pathlib
+- rainbow
+- MOCCA2
+
+Outputs
+-------
+The script produces:
+
+- Interactive chromatogram visualizations
+- Baseline-corrected chromatograms
+- Peak detection results
+- Retention times of detected peaks
+
+Applications
+------------
+This script can be used to:
+
+- Benchmark MOCCA2 peak detection accuracy.
+- Compare MOCCA2 against alternative chromatographic toolboxes.
+- Validate peak detection on experimental chromatograms.
+- Reproduce literature chromatographic analyses.
+- Evaluate deconvolution workflows on real chromatographic data.
+"""
+
 import numpy as np
 from mocca2.classes import chromatogram
 from mocca2.classes import Data2D

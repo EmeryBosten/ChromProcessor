@@ -1,3 +1,120 @@
+"""
+Benchmark: Noise Removal Performance on Simulated Chromatograms
+==============================================================
+
+This script evaluates the performance of the ChromProcessor noise
+removal algorithm using a simulated chromatographic dataset with
+controlled baseline distortions and noise levels.
+
+For each simulated chromatogram, the script applies the ChromProcessor
+denoising workflow and compares the processed signal against the
+known ground truth available from the simulation.
+
+Dataset
+-------
+The benchmark dataset consists of MATLAB (.mat) files generated from
+simulated chromatograms. Each file corresponds to a unique
+combination of:
+
+- Data coverage level (1-10)
+- Noise level (1-10)
+
+Each simulation contains:
+
+- Signal:
+    Simulated chromatogram containing analyte peaks, baseline drift,
+    and added noise.
+
+- added_noise:
+    The synthetic noise component added to the chromatogram.
+
+- baseline:
+    The simulated baseline contribution.
+
+The benchmark therefore evaluates 100 chromatograms covering a broad
+range of signal quality conditions.
+
+Methodology
+-----------
+For each chromatogram:
+
+1. Load the simulated signal and ground-truth components.
+2. Construct a ChromProcessor Chromatogram object.
+3. Apply the ChromProcessor denoising algorithm.
+4. Compare the denoised chromatogram to the known reference signal.
+5. Compute quantitative performance metrics.
+
+Reference Signals
+-----------------
+Three signals are derived from the simulation:
+
+- y:
+    Raw simulated chromatogram
+    (signal + baseline + noise).
+
+- xbaseline:
+    Baseline-containing chromatogram without added noise.
+    Used as the reference for performance evaluation.
+
+- x:
+    Ideal chromatogram without baseline and without noise.
+    Loaded for completeness but not used in the current benchmark.
+
+Performance Metrics
+-------------------
+Root Mean Squared Error (RMSE)
+    Measures the average deviation between the denoised chromatogram
+    and the reference chromatogram.
+
+Area Under Curve Relative Error (AUC Error)
+    Measures the relative difference in integrated peak area between
+    the denoised and reference chromatograms.
+
+Signal-to-Noise Ratio (SNR)
+    Estimates the quality of the denoised chromatogram based on the
+    ratio between the maximum peak height and the residual noise
+    amplitude.
+
+Parallel Processing
+-------------------
+All 100 benchmark cases are processed in parallel using Joblib,
+allowing efficient execution on multi-core systems.
+
+Output
+------
+Three 10 × 10 result matrices are generated and exported as CSV files:
+
+- RMSEBaseline1.csv
+    Root Mean Squared Error for each noise level and coverage level.
+
+- AUCBaseline1.csv
+    Relative peak area errors.
+
+- SNRBaseline1.csv
+    Signal-to-noise ratios after denoising.
+
+Rows correspond to data coverage levels and columns correspond to
+noise levels.
+
+Applications
+------------
+This benchmark can be used to:
+
+- Quantify denoising accuracy.
+- Compare ChromProcessor against alternative denoising methods.
+- Evaluate robustness across varying signal quality conditions.
+- Generate performance heatmaps and statistical summaries for
+  publication purposes.
+
+Dependencies
+------------
+- NumPy
+- SciPy
+- Pandas
+- Joblib
+- ChromProcessor
+"""
+
 import numpy as np
 from scipy.io import loadmat
 from joblib import Parallel, delayed
@@ -59,6 +176,34 @@ AUCVarBEADS = np.zeros((10, 10))
 SNRVarBEADS = np.zeros((10, 10))
 
 def process(i, j):
+    """
+       Process a single simulated chromatogram.
+
+       Parameters
+       ----------
+       i : int
+           Data coverage level (1-10).
+
+       j : int
+           Noise level (1-10).
+
+       Returns
+       -------
+       tuple
+           (
+               coverage_index,
+               noise_index,
+               rmse_value,
+               auc_error,
+               snr_value
+           )
+
+       Notes
+       -----
+       The function loads a simulated chromatogram, applies
+       ChromProcessor denoising, and computes quantitative
+       performance metrics relative to the known reference signal.
+       """
     filename = f"DataCoverageLevel{i}DataNoiseLevel{j}.mat"
     S = loadmat(filename)
 
